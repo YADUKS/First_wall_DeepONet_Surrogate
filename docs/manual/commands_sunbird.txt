@@ -1,0 +1,77 @@
+# Run from the First_wall_DeepONet_Surrogate repository root on Sunbird.
+# Re-export these variables after reconnecting. Use your working CUDA environment.
+export STUDY_ACCOUNT="scw7010"
+export STUDY_MODULE="miniconda3/26.5.3-2"
+export STUDY_ENV="$(dirname "$PWD")/DeepONet_Breeder_Study/env"
+export STUDY_PYTHON="$STUDY_ENV/bin/python"
+mkdir -p outputs/slurm
+cp -n docs/manual/study.example.json study.json
+
+# Alternatively clone the working environment once (not required for reuse):
+# module load "$STUDY_MODULE"
+# export CONDA_PKGS_DIRS="$PWD/.conda_pkgs"
+# conda create -p "$PWD/env" --clone "$STUDY_ENV" -y
+# export STUDY_ENV="$PWD/env"
+# export STUDY_PYTHON="$STUDY_ENV/bin/python"
+
+# 1. Verify environment and the small end-to-end workflow.
+GPU_CHECK=$(sbatch --parsable --account="$STUDY_ACCOUNT" jobs/sunbird/gpu.sh gpu-info --config study.json)
+SMOKE=$(sbatch --parsable --account="$STUDY_ACCOUNT" jobs/sunbird/cpu.sh smoke --config study.json)
+
+# 2. Generate NEW physical data. Old fixed-h temperature datasets cannot be reused.
+# ID: 1600 train + 100 validation + 100 ID tests. OOD: 100 two-hole tests.
+GEN=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$SMOKE" jobs/sunbird/cpu.sh generate --config study.json)
+OOD=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$GEN" jobs/sunbird/cpu.sh generate-ood --config study.json)
+MESH=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$OOD" jobs/sunbird/cpu.sh mesh-check --config study.json)
+# Inspect mesh_check.csv and preview figures before committing to full training.
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$OOD" jobs/sunbird/cpu.sh preview --config study.json --split test
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$OOD" jobs/sunbird/cpu.sh preview --config study.json --split ood
+
+# 3. Four equally budgeted 25-cell activation grids (100 GPU tasks).
+# These array ranges assume the default five depths x five widths.
+READY="afterok:$OOD:$GPU_CHECK:$MESH"
+TANH=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="$READY" --array=0-24 --output=outputs/slurm/tanh_%A_%a.out jobs/sunbird/gpu.sh tune --config study.json --stage-name grid)
+GELU=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="$READY" --array=0-24 --output=outputs/slurm/gelu_%A_%a.out jobs/sunbird/gpu.sh tune --config study.json --stage-name grid_gelu)
+SILU=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="$READY" --array=0-24 --output=outputs/slurm/silu_%A_%a.out jobs/sunbird/gpu.sh tune --config study.json --stage-name grid_silu)
+RELU=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="$READY" --array=0-24 --output=outputs/slurm/relu_%A_%a.out jobs/sunbird/gpu.sh tune --config study.json --stage-name grid_relu)
+TANH_SELECT=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$TANH" jobs/sunbird/cpu.sh tune-select --config study.json --stage-name grid)
+GELU_SELECT=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$GELU" jobs/sunbird/cpu.sh tune-select --config study.json --stage-name grid_gelu)
+SILU_SELECT=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$SILU" jobs/sunbird/cpu.sh tune-select --config study.json --stage-name grid_silu)
+RELU_SELECT=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$RELU" jobs/sunbird/cpu.sh tune-select --config study.json --stage-name grid_relu)
+GRID_READY="afterok:$TANH_SELECT:$GELU_SELECT:$SILU_SELECT:$RELU_SELECT"
+
+# 4. Learning rate: validation selects the activation-grid winner and its LR.
+LR=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="$GRID_READY" --array=0-2 --output=outputs/slurm/lr_%A_%a.out jobs/sunbird/gpu.sh tune --config study.json --stage-name lr)
+LR_SELECT=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$LR" jobs/sunbird/cpu.sh tune-select --config study.json --stage-name lr)
+
+# Descriptive activation test reports; neither ID nor OOD results select the model.
+ACT_EVAL=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="$GRID_READY" jobs/sunbird/gpu.sh report-activations --config study.json --report-phase evaluate)
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$ACT_EVAL" jobs/sunbird/cpu.sh report-activations --config study.json --report-phase figures
+
+# 5. Five sizes x five seeds => 25 final models. Each evaluates ID and OOD.
+SCALE=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$LR_SELECT" --array=0-24 --output=outputs/slurm/scaling_%A_%a.out jobs/sunbird/gpu.sh train-scaling --config study.json)
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/cpu.sh scaling-report --config study.json
+for n in 50 100 200 400 800; do
+    sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" --job-name="firstwall_summary_N${n}" jobs/sunbird/cpu.sh summarize --config study.json --train-size "$n"
+done
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/gpu.sh plot --config study.json --run-name scale_deeponet_N0800_seed321
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/gpu.sh plot --config study.json --run-name scale_deeponet_N0800_seed321 --split ood
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/cpu.sh operating-report --config study.json --run-name scale_deeponet_N0800_seed321
+sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/gpu.sh benchmark --config study.json --run-name scale_deeponet_N0800_seed321
+
+# 6. OPTIONAL seed-123 final baseline and field comparisons across sizes.
+# Uncomment command lines below together. The 25 completed compatible models
+# are checked/reused, so only five new seed-123 models need training.
+# SCALE_WITH_DEFAULT=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" --array=0-29 --output=outputs/slurm/scaling_with_default_%A_%a.out jobs/sunbird/gpu.sh train-scaling --config study.json --seeds 123,321,777,2026,31415,27182)
+# sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE_WITH_DEFAULT" jobs/sunbird/cpu.sh scaling-report --config study.json --baseline-seed 123
+# for n in 50 100 200 400 800; do
+#     sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE_WITH_DEFAULT" jobs/sunbird/cpu.sh summarize --config study.json --train-size "$n" --baseline-seed 123
+# done
+# DATA_EVAL=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE_WITH_DEFAULT" jobs/sunbird/gpu.sh report-data-predictions --config study.json --report-seed 123 --report-phase evaluate)
+# sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$DATA_EVAL" jobs/sunbird/cpu.sh report-data-predictions --config study.json --report-seed 123 --report-phase figures
+
+# Monitoring (variables persist only in this shell; record printed job IDs).
+squeue -u "$USER"
+sacct -j "$SCALE" --format=JobID,JobName,State,ExitCode,Elapsed
+# watch -n 1 'squeue -u "$USER"'
+# afterok requires successful completion of every array task.

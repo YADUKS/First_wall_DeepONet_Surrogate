@@ -1,0 +1,18 @@
+{
+  "source": "DeepONet_Breeder_Study",
+  "source_commit": "83ee88a72c8f1794a91b7f759a0e83a7d3ba379e",
+  "copied_file_sha256": {
+    "LICENSE": "230184f60bae2feaf244f10a8bac053c8ff33a183bcc365b4d8b876d2b7f4809",
+    ".gitattributes": "5a9a322279a3403c6be3183e7be6abb29a352ae55d0f83b313e35e600891b134",
+    ".gitignore": "36f31feffc443bef5d763a28283d726d7f2d408dafee61dd10458fbdc927cd43",
+    "requirements.txt": "6af17beec352a6a9914d6580cf52749f4c65d11f4ad48b3427a441aae7d3f4d0",
+    "src/models/deeponet.py": "2e7f439a31ed623742fc0ac2ca0b214ceedc5ac78edbaa77afc30a137e1f934a",
+    "src/models/build.py": "a16094cbcaf1bb88f8aaba64e54253540abe09362e95871dae04bd5528bbba74",
+    "src/training/trainer.py": "a935cb196b8c4f7ec28ca6101d6da1555174fe3d52d1de60411433d1105c5ac9",
+    "src/training/runtime.py": "ff4774af7bbd891b652869c44f8a9b63ba24d05de6d3df0825e35f89b3d80b6e",
+    "src/training/tuning.py": "4ab77179cdc0306992faef8a93eb6f622a289c0888f08841650a30b85c6fe599",
+    "src/training/scaling_runs.py": "58546f0bfb825394cc43b6c171dc4c0c8d951f17b403a93981bfc5e0f560f4cb",
+    "jobs/sunbird/cpu.sh": "b98c186d17badd15ce855651ac31bdd46369ff91322bea4b69fb5d5db15be0c4",
+    "jobs/sunbird/gpu.sh": "e8d17816ff1d169821f73fdebddcb1a6beffdca2e24d395adf1b384ef09cd5b2"
+  }
+}

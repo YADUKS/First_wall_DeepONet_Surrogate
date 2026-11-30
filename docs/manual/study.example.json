@@ -1,0 +1,109 @@
+{
+  "data_root": "data",
+  "results_root": "outputs",
+  "study_name": "first_wall",
+  "run_name": "",
+  "device": "auto",
+  "cpu_threads": 4,
+  "Lx": 0.036,
+  "Ly": 0.021,
+  "Nx": 128,
+  "Ny": 96,
+  "maxh": 0.0008,
+  "order": 2,
+  "kappa": 28.3,
+  "T_inf": 300.0,
+  "helium_rho": 6.6026,
+  "helium_mu": 3.13e-05,
+  "helium_cp": 5188.8,
+  "helium_k": 0.24867,
+  "mass_flow_min": 0.01,
+  "mass_flow_max": 0.1,
+  "heat_flux_min": 200000.0,
+  "heat_flux_max": 500000.0,
+  "D_min": 0.008,
+  "D_max": 0.014,
+  "W_min": 0.008,
+  "W_max": 0.014,
+  "H_min": 0.006,
+  "H_max": 0.012,
+  "corner_radius": 0.001,
+  "minimum_clearance": 0.0016,
+  "curved_boundary_segments": 96,
+  "seed": 42,
+  "training_cases_per_family": 800,
+  "validation_cases_per_family": 50,
+  "test_cases_per_family": 50,
+  "ood_cases_per_family": 50,
+  "train_size": 0,
+  "tuning_size": 200,
+  "scaling_sizes": [
+    50,
+    100,
+    200,
+    400,
+    800
+  ],
+  "study_seeds": [
+    321,
+    777,
+    2026,
+    31415,
+    27182
+  ],
+  "tuning_seeds": [
+    123
+  ],
+  "tuning_activations": [
+    "tanh",
+    "gelu",
+    "silu",
+    "relu"
+  ],
+  "tuning_layers": [
+    2,
+    4,
+    6,
+    8,
+    10
+  ],
+  "tuning_neurons": [
+    10,
+    20,
+    40,
+    80,
+    160
+  ],
+  "tuning_learning_rates": [
+    0.0003,
+    0.001,
+    0.003
+  ],
+  "tuning_epochs": 2000,
+  "epochs": 5000,
+  "batch_size": 8,
+  "lr": 0.001,
+  "latent_dim": 128,
+  "branch_hidden": [
+    256,
+    256
+  ],
+  "trunk_hidden": [
+    128,
+    128
+  ],
+  "deeponet_activation": "tanh",
+  "operator": "deeponet",
+  "variant": "custom",
+  "precision": "fp32",
+  "point_chunk": 2048,
+  "grad_clip": 1.0,
+  "checkpoint_every": 50,
+  "resume": false,
+  "training_seed": 123,
+  "early_stop_patience": 800,
+  "scheduler_patience": 200,
+  "scheduler_factor": 0.5,
+  "save_pdf_figures": true,
+  "test_case_number": 0
+}
