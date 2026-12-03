@@ -70,6 +70,14 @@ sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/gpu
 # DATA_EVAL=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE_WITH_DEFAULT" jobs/sunbird/gpu.sh report-data-predictions --config study.json --report-seed 123 --report-phase evaluate)
 # sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$DATA_EVAL" jobs/sunbird/cpu.sh report-data-predictions --config study.json --report-seed 123 --report-phase figures
 
+# 7. Best/worst Cartesian + FE contour panels and sampling plots for N=50,200.
+# Run after the standard scaling models at both sizes have completed. This uses
+# study_seeds by default. The optional seed-123 array is not required.
+# EXPECTED: 32 comparison panels; model and case CSVs; circle/rectangle sampling figures.
+# EXTREME_EVAL=$(sbatch --parsable --account="$STUDY_ACCOUNT" jobs/sunbird/gpu.sh report-test-extremes --config study.json --report-sizes 50,200 --report-phase evaluate)
+# sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$EXTREME_EVAL" jobs/sunbird/cpu.sh report-test-extremes --config study.json --report-sizes 50,200 --report-phase figures
+# Results: outputs/reports/<case-tag>/test_extremes/N0050_N0200/
+
 # Monitoring (variables persist only in this shell; record printed job IDs).
 squeue -u "$USER"
 sacct -j "$SCALE" --format=JobID,JobName,State,ExitCode,Elapsed

@@ -163,8 +163,9 @@ def select_stage(cfg, stage, seeds, *, make_plots=True):
     return record
 
 
-def final_settings(cfg, seed, size=None, scaling=False):
-    selected = selection(cfg, 'lr')
+def final_settings(cfg, seed, size=None, scaling=False, *, selected=None):
+    if selected is None:
+        selected = selection(cfg, 'lr')
     fields = dict(selected['fields'])
     for name in ('branch_hidden', 'trunk_hidden'):
         fields[name] = tuple(fields[name])

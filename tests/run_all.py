@@ -45,6 +45,8 @@ for size in cfg.scaling_sizes:
     stage('summarize', '--train-size', str(size), '--baseline-seed', '123')
 stage('report-data-predictions', '--report-phase', 'evaluate')
 stage('report-data-predictions', '--report-phase', 'figures')
+stage('report-test-extremes', '--report-sizes', '1,2', '--report-phase', 'evaluate')
+stage('report-test-extremes', '--report-sizes', '1,2', '--report-phase', 'figures')
 run = 'scale_deeponet_N0002_seed321'
 stage('plot', '--run-name', run)
 stage('plot', '--run-name', run, '--split', 'ood')

@@ -110,6 +110,17 @@ The optional data-prediction report compares per-size best/worst cases and
 fixed smallest-size cases across all sizes. Selection is descriptive after
 training, not a model-selection criterion.
 
+The **N=50 and N=200 test-extremes report** picks the seed at each size
+by saved validation relative L2, among the configured scaling seeds. It uses
+the selected activation, architecture and LR from tuning. For each size it
+takes the best and worst Cartesian test case in each ID/OOD geometry family.
+It renders four-panel contours on the Cartesian grid and directly at the saved
+FE vertices. Each figure and metrics row includes the operating inputs.
+The circle and rounded-rectangle sampling plots show the training prefixes,
+test points and highlighted cases. See the Sunbird command guide for the
+GPU evaluate and CPU figures steps. Output is under
+`outputs/reports/<case-tag>/test_extremes/N0050_N0200/`.
+
 ## Verification and GitHub
 
 ```bash

@@ -12,7 +12,7 @@ from src.activation_spec import ACTIVATIONS, GRID_ACTIVATIONS
 STAGES = ('config', 'generate', 'generate-ood', 'preview', 'mesh-check', 'smoke', 'gpu-info',
           'train', 'tune', 'tune-select', 'report-tuning', 'report-activations', 'train-final',
           'train-scaling', 'evaluate', 'evaluate-ood', 'plot', 'benchmark', 'scaling-report',
-          'summarize', 'report-data-predictions', 'operating-report')
+          'summarize', 'report-data-predictions', 'report-test-extremes', 'operating-report')
 
 
 def arguments():
@@ -41,6 +41,8 @@ def arguments():
     parser.add_argument('--case-number', type=int)
     parser.add_argument('--report-phase', choices=('all', 'evaluate', 'figures'), default='all')
     parser.add_argument('--report-seed', type=int, default=123)
+    parser.add_argument('--report-sizes', default='50,200',
+                        help='Two per-family training sizes for report-test-extremes (default: 50,200)')
     parser.add_argument('--baseline-seed', type=int)
     parser.add_argument('--benchmark-repeats', type=int, default=30)
     parser.add_argument('--benchmark-epochs', type=int, default=3)
@@ -214,6 +216,11 @@ def main():
     if args.stage == 'report-data-predictions':
         from src.analysis.data_predictions import data_prediction_report
         return data_prediction_report(cfg, args.report_seed, args.report_phase)
+    if args.stage == 'report-test-extremes':
+        from src.analysis.heldout_extremes import report_test_extremes
+        sizes = number_list(args.report_sizes)
+        seeds = number_list(args.seeds) if args.seeds else cfg.study_seeds
+        return report_test_extremes(cfg, sizes, seeds, args.report_phase)
     if args.stage == 'operating-report':
         from src.analysis.report import operating_report
         return operating_report(cfg)
