@@ -81,10 +81,17 @@ the first command. A default local study.json is already provided but ignored
 by Git. The example file is the tracked configuration to copy after cloning.
 Run commands from this study's root directory.
 
-**Sunbird:** follow [the submission commands](docs/manual/commands_sunbird.txt).
-They use direct sbatch, include all four activation grids, and separate GPU
-evaluation from CPU figures. Use the same working CUDA environment as the
-Breeder study or clone it into this study's env directory.
+## Run on Sunbird
+
+**Run from scratch.** Use Option A in the Sunbird command guide to clone the
+repository on your project scratch space, set your Slurm allocation, and create
+a standalone CUDA environment. The guide checks the environment, generates the
+FE datasets and submits the tuning, training and reporting jobs. Share the Git
+commit hash and any customized `study.json` to reproduce a particular setup.
+[Sunbird command guide](docs/manual/commands_sunbird.txt)
+
+**Reuse an existing environment.** Option B shows how to use a working CUDA
+environment, including one from the Breeder study.
 
 ## Code and outputs
 

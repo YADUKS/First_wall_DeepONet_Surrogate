@@ -1,22 +1,61 @@
-# Run from the First_wall_DeepONet_Surrogate repository root on Sunbird.
-# Re-export these variables after reconnecting. Use your working CUDA environment.
-export STUDY_ACCOUNT="scw7010"
-export STUDY_MODULE="miniconda3/26.5.3-2"
-export STUDY_ENV="$(dirname "$PWD")/DeepONet_Breeder_Study/env"
-export STUDY_PYTHON="$STUDY_ENV/bin/python"
-mkdir -p outputs/slurm
-cp -n docs/manual/study.example.json study.json
+# First-wall DeepONet on SUNBIRD2 (Bash). Run the blocks in order.
+# Use a Slurm allocation with access to compute (CPU) and accel_ai / A100 (GPU).
+# For a private repository, get GitHub read access before cloning.
+# Replace YOUR_PROJECT with your project scratch name.
+# Storage guide: https://sa2c.swansea.ac.uk/sunbird2/storage/
+mkdir -p "/scratch/YOUR_PROJECT/$USER"
+cd "/scratch/YOUR_PROJECT/$USER"
+git clone https://github.com/YADUKS/First_wall_DeepONet_Surrogate.git
+cd First_wall_DeepONet_Surrogate
+# To use a shared revision, run: git checkout SHARED_COMMIT_HASH
+git rev-parse HEAD
 
-# Alternatively clone the working environment once (not required for reuse):
-# module load "$STUDY_MODULE"
-# export CONDA_PKGS_DIRS="$PWD/.conda_pkgs"
-# conda create -p "$PWD/env" --clone "$STUDY_ENV" -y
-# export STUDY_ENV="$PWD/env"
+# Session setup. Run submissions from the repository root. Replace the account
+# with your Slurm allocation and re-export the STUDY_* variables after each login.
+export STUDY_ACCOUNT="YOUR_SLURM_ACCOUNT"
+export STUDY_MODULE="miniconda3/26.5.3-2"
+export STUDY_ENV="$PWD/env"
+# For Option B, replace STUDY_ENV above with the absolute path to your env.
+export STUDY_PYTHON="$STUDY_ENV/bin/python"
+
+# Option A. Run from scratch (one-time setup for a new checkout).
+# Create a standalone environment. If the module name differs, run
+# `module keyword conda` and use the available Miniconda version.
+# Software guide: https://sa2c.swansea.ac.uk/sunbird2/software/
+module load "$STUDY_MODULE"
+export CONDA_PKGS_DIRS="$PWD/.conda_pkgs"
+mkdir -p "$CONDA_PKGS_DIRS"
+conda create --prefix "$STUDY_ENV" --override-channels -c conda-forge \
+    python=3.11 pip libstdcxx-ng libgcc-ng -y
+# Install the CUDA 12.4 wheel first. This Python/PyTorch stack was used for the
+# predecessor study's Sunbird A100 check. Verify it below on your allocation.
+# PyTorch wheels: https://docs.pytorch.org/get-started/previous-versions/#v260
+"$STUDY_PYTHON" -m pip install --no-cache-dir --only-binary=:all: \
+    torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
+"$STUDY_PYTHON" -m pip install --no-cache-dir --only-binary=:all: \
+    -r requirements.txt numpy==2.2.6 matplotlib==3.11.2 ngsolve==6.2.2406
+"$STUDY_PYTHON" -m pip check
+
+# Option B. Reuse an existing working CUDA environment (optional).
+# Skip Option A and set STUDY_ENV and STUDY_PYTHON in the session block above.
+# For a sibling Breeder checkout, the environment path is:
+# export STUDY_ENV="$(dirname "$PWD")/DeepONet_Breeder_Study/env"
 # export STUDY_PYTHON="$STUDY_ENV/bin/python"
+
+# Both options continue here. Preserve study.json if it already exists.
+mkdir -p outputs/slurm
+if [[ ! -f study.json ]]; then
+    cp docs/manual/study.example.json study.json
+fi
+# To reproduce a shared run, use its study.json if it differs from the example.
 
 # 1. Verify environment and the small end-to-end workflow.
 GPU_CHECK=$(sbatch --parsable --account="$STUDY_ACCOUNT" jobs/sunbird/gpu.sh gpu-info --config study.json)
 SMOKE=$(sbatch --parsable --account="$STUDY_ACCOUNT" jobs/sunbird/cpu.sh smoke --config study.json)
+printf 'GPU check: %s\nCPU smoke: %s\n' "$GPU_CHECK" "$SMOKE"
+sacct -X -j "$GPU_CHECK,$SMOKE" --format=JobID,JobName,State,ExitCode,Elapsed
+# Continue to data generation once both jobs show COMPLETED and 0:0.
+# Inspect outputs/slurm/firstwall_gpu_<ID>.out and firstwall_cpu_<ID>.out on failure.
 
 # 2. Generate NEW physical data. Old fixed-h temperature datasets cannot be reused.
 # ID: 1600 train + 100 validation + 100 ID tests. OOD: 100 two-hole tests.
