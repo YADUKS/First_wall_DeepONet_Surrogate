@@ -12,6 +12,8 @@
 # OPERATOR INPUTS built from phi_hat (shape (B, Ny*Nx)):
 #     DeepONet branch : [phi_hat, normalized mass flow, heat flux] (B, Ny*Nx+2)
 #     DeepONet trunk  : [x/Lx, y/Ly, phi_hat(x, y)] per point    (B, Q, 3)
+#     Reference-flux branch omits heat flux. Its output rise is converted to
+#     the actual case temperature before computing the loss or metrics.
 #
 # LOSS: masked mean squared error of the scaled temperature over the solid
 # points of the whole batch,
@@ -36,6 +38,7 @@ import torch
 
 from ..data.protocol import sha256_file
 from ..models.build import model_from_checkpoint
+from ..models.reference_flux import normalized_case_temperature
 
 
 # =============================================================================
@@ -103,13 +106,16 @@ def scale_sdf(sdf, normalization):
 
 
 def conditioned_branch_input(scaled_sdf, operating, normalization):
-    """Append two normalized per-case scalars; trunk remains (x,y,local SDF)."""
+    """Append the learned operating inputs. The reference-flux branch uses only flow."""
     if operating is None or operating.shape != (len(scaled_sdf), 2):
         raise ValueError('Expected operating inputs (B,2): mass flow per hole [kg/s], heat flux [W/m2].')
     mean = torch.as_tensor(normalization['operating_mean'], device=scaled_sdf.device, dtype=scaled_sdf.dtype)
     std = torch.as_tensor(normalization['operating_std'], device=scaled_sdf.device, dtype=scaled_sdf.dtype)
     operating = operating.to(device=scaled_sdf.device, dtype=scaled_sdf.dtype)
-    return torch.cat((scaled_sdf, (operating-mean)/std), dim=1)
+    normalized = (operating-mean)/std
+    if 'reference_heat_flux_W_m2' in normalization:
+        normalized = normalized[:, :1]
+    return torch.cat((scaled_sdf, normalized), dim=1)
 
 
 # =============================================================================
@@ -132,6 +138,7 @@ def train_epoch(model, loader, coordinates, optimizer, cfg, normalization, devic
         sdf = scale_sdf(sdf, normalization)
         mask = mask.to(device, non_blocking=True)
         temperature = temperature.to(device, non_blocking=True)
+        operating = operating.to(device, non_blocking=True)
         valid_points = mask.sum().clamp_min(1)
 
         optimizer.zero_grad(set_to_none=True)
@@ -144,7 +151,8 @@ def train_epoch(model, loader, coordinates, optimizer, cfg, normalization, devic
 
             trunk_input = build_case_dependent_trunk_input(coordinates[first:last],
                                                            sdf[:, first:last])
-            prediction = model.forward_from_branch(branch_features, trunk_input)
+            output = model.forward_from_branch(branch_features, trunk_input)
+            prediction = normalized_case_temperature(output, operating, normalization)
 
             error = prediction - temperature[:, first:last]
             squared_error = (error ** 2 * mask[:, first:last]).sum()
@@ -182,7 +190,7 @@ def predict_tensor(model, raw_sdf, coordinates, normalization, chunk=2048, opera
         trunk_input = build_case_dependent_trunk_input(coordinates[first:last], sdf[:, first:last])
         pieces.append(model.forward_from_branch(branch_features, trunk_input))
 
-    return torch.cat(pieces, dim=1)
+    return normalized_case_temperature(torch.cat(pieces, dim=1), operating, normalization)
 
 
 # =============================================================================
@@ -207,7 +215,7 @@ def predict_query_points(model, raw_branch_sdf, coordinates, raw_query_sdf, norm
         last = min(first+chunk, len(coordinates))
         trunk = build_case_dependent_trunk_input(coordinates[first:last], local_sdf[:, first:last])
         pieces.append(model.forward_from_branch(branch, trunk))
-    return torch.cat(pieces, dim=1)
+    return normalized_case_temperature(torch.cat(pieces, dim=1), operating, normalization)
 
 
 # =============================================================================

@@ -71,6 +71,8 @@ def check_existing(cfg, *, dataset_sha256=None):
     summary = json.loads(path.read_text(encoding='utf-8'))
     if summary['dataset_sha256'] != (dataset_sha256 or file_digest(cfg.dataset_path)):
         raise ValueError('Existing run uses different data; choose a new run name.')
+    if summary['settings'].get('reference_flux', False) != cfg.reference_flux:
+        raise ValueError('Existing run uses a different heat-flux model; choose a new run name.')
     for name in (*FAIR_SETTINGS, 'lr', 'training_seed', 'deeponet_activation', 'latent_dim'):
         if summary['settings'][name] != getattr(cfg, name):
             raise ValueError(f'Existing run setting differs: {name}. Choose a new run name.')
@@ -170,5 +172,8 @@ def final_settings(cfg, seed, size=None, scaling=False, *, selected=None):
     for name in ('branch_hidden', 'trunk_hidden'):
         fields[name] = tuple(fields[name])
     size = int(size or cfg.train_size or max(cfg.scaling_sizes))
-    name = f'scale_deeponet_N{size:04d}_seed{seed}' if scaling else f'final_deeponet_N{size:04d}_seed{seed}'
+    prefix = 'scale_deeponet' if scaling else 'final_deeponet'
+    if cfg.reference_flux:
+        prefix += '_ref_flux'
+    name = f'{prefix}_N{size:04d}_seed{seed}'
     return replace(cfg, **fields, train_size=size, training_seed=int(seed), run_name=name)

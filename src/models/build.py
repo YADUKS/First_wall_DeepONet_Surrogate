@@ -12,7 +12,8 @@ def apply_variant(cfg):
             raise ValueError("Hidden widths must be positive integers.")
 
 def build_model(cfg, ny, nx):
-    return DeepONet(ny * nx + 2, cfg.branch_hidden, cfg.trunk_hidden,
+    operating_inputs = 1 if cfg.reference_flux else 2
+    return DeepONet(ny * nx + operating_inputs, cfg.branch_hidden, cfg.trunk_hidden,
                    cfg.latent_dim, cfg.deeponet_activation)
 
 def model_from_checkpoint(checkpoint):

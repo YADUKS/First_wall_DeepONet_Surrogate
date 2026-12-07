@@ -12,8 +12,9 @@ from torch.utils.data import DataLoader, TensorDataset
 from src.config import Settings
 from src.activation_spec import ACTIVATIONS, GRID_ACTIVATIONS
 from src.models.build import build_model, model_from_checkpoint
-from src.training.runtime import train_epoch, predict_tensor, conditioned_branch_input
-from src.training.trainer import train_model
+from src.training.runtime import (train_epoch, predict_tensor, predict_query_points,
+                                  conditioned_branch_input, normalize_trunk_coordinates)
+from src.training.trainer import train_model, training_normalization
 from src.training.tuning import cells
 from src.data.dataset import load_bundle
 
@@ -60,6 +61,29 @@ class TrainingTests(unittest.TestCase):
         self.assertGreater(float(full.branch[0].weight.grad[:, -2:].abs().sum()), 0)
         with self.assertRaisesRegex(ValueError, 'operating'):
             conditioned_branch_input(sdf, None, norm)
+
+    def test_reference_flux_scales_rise_in_both_inference_paths(self):
+        base = smoke_settings()
+        cfg = replace(base, reference_flux=True)
+        self.assertEqual(cfg.dataset_path, base.dataset_path)
+        self.assertEqual(cfg.ood_dataset_path, base.ood_dataset_path)
+        data = load_bundle(cfg)
+        norm = training_normalization(data, cfg)
+        model = build_model(cfg, cfg.Ny, cfg.Nx)
+        self.assertEqual(model.architecture['branch_in'], cfg.Ny * cfg.Nx + 1)
+        with torch.no_grad():
+            model.bias.fill_(.4)
+        sdf = torch.as_tensor(data['sdf'][[0, 0]])
+        coords = torch.as_tensor(normalize_trunk_coordinates(data['coords'], cfg.Lx, cfg.Ly))
+        operating = torch.tensor([[.04, 200_000], [.04, 500_000]])
+        grid = predict_tensor(model, sdf, coords, norm, chunk=59, operating=operating)
+        queries = predict_query_points(model, sdf, coords[::3], sdf[:, ::3], norm, chunk=59, operating=operating)
+        torch.testing.assert_close(queries, grid[:, ::3])
+        scale = norm['T_max'] - norm['T_min']
+        ambient = norm['ambient_scaled']
+        self.assertGreater(float(((grid[0] - ambient) * scale).abs().max()), 1.)
+        for result in (grid, queries):
+            torch.testing.assert_close(result[1] - ambient, 2.5 * (result[0] - ambient))
 
     def test_frozen_training_only_scales_and_ood_exclusion(self):
         cfg = smoke_settings()

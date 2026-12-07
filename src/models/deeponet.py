@@ -10,6 +10,8 @@
 #   trunk   t : R^3       -> R^p   reads one point: (x/Lx, y/Ly, local SDF)
 #   b_0       : one learned scalar bias
 #   p         : latent dimension (number of basis functions), default 128
+# The reference-flux case omits heat flux from the branch and uses the same
+# DeepONet to predict the temperature rise at a fixed reference flux.
 #
 # Both networks are plain fully connected networks
 #     z_{l+1} = sigma( W_l z_l + c_l ),   last layer linear (no sigma).

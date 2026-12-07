@@ -76,7 +76,8 @@ def render_case(cfg, root, row, fields, limits):
     if row['method'] == 'fe_vertices':
         mesh = Triangulation(*(fields['points'] * 1000).T, triangles=fields['triangles'])
     fig, axes = plt.subplots(2, 2, figsize=(11, 7.4), layout='constrained')
-    titles = ('FE reference temperature', 'DeepONet prediction', 'Absolute error', 'Pointwise relative error')
+    prediction = 'Reference-flux DeepONet prediction' if cfg.reference_flux else 'DeepONet prediction'
+    titles = ('FE reference temperature', prediction, 'Absolute error', 'Pointwise relative error')
     units = ('Temperature [K]', 'Temperature [K]', 'Error [K]', 'Error [%]')
     domain_mm = (cfg.Lx * 1000, cfg.Ly * 1000)
     for ax, values, bounds, title, unit in zip(axes.flat, quantities(fields), limits, titles, units):
@@ -107,7 +108,7 @@ def sampling_rows(cfg, sizes):
     with np.load(cfg.dataset_path, allow_pickle=False) as data:
         nesting = {'pool_train_idx': data['train_idx'], 'geometry_family': data['geometry_family']}
         smaller = set(training_prefix(nesting, sizes[0]))
-        larger = training_prefix(nesting, sizes[1])
+        larger = training_prefix(nesting, sizes[-1])
         groups = {'train_small': [i for i in larger if i in smaller],
                   'train_added': [i for i in larger if i not in smaller],
                   'id': data['test_idx']}
@@ -166,9 +167,11 @@ def render_sampling(cfg, root, manifest):
     sizes = manifest['sizes_per_family']
     rows = sampling_rows(cfg, sizes)
     write_rows(root/'sampling_points.csv', rows)
-    group_labels = (f'Training N={sizes[0]}', f'Added up to N={sizes[1]}', 'ID test', 'OOD test')
-    group_handles = [Line2D([], [], color=color, marker=marker, linestyle='none', label=label)
-                     for (color, marker), label in zip(GROUP_STYLE.values(), group_labels)]
+    group_labels = {'train_small': f'Training N={sizes[0]}', 'id': 'ID test', 'ood': 'OOD test'}
+    if len(sizes) > 1:
+        group_labels['train_added'] = f'Added up to N={sizes[-1]}'
+    group_handles = [Line2D([], [], color=color, marker=marker, linestyle='none', label=group_labels[group])
+                     for group, (color, marker) in GROUP_STYLE.items() if group in group_labels]
     selected_style = {
         (size, rank): (marker, '#132740' if rank == 'best' else '#a32922')
         for size, markers in zip(sizes, (('o', 's'), ('D', '^')))
@@ -255,7 +258,7 @@ def render_report(cfg, root, manifest):
         'For a shared case, reference and prediction panels use the same reference-based temperature '
         'limits across methods and sizes. Error limits are shared for that case as well.\n\n'
         'Use model_selection.csv for validation scores and selected_case_metrics.csv for test metrics '
-        'and operating conditions. The sampling plots and sampling_points.csv show the two training '
+        'and operating conditions. The sampling plots and sampling_points.csv show the selected training '
         'prefixes and the held-out cases. Each OOD case contributes both holes to geometry plots and '
         'one point to operating plots.\n',
         encoding='utf-8',

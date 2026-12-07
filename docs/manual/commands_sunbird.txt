@@ -117,6 +117,29 @@ sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$SCALE" jobs/sunbird/gpu
 # sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$EXTREME_EVAL" jobs/sunbird/cpu.sh report-test-extremes --config study.json --report-sizes 50,200 --report-phase figures
 # Results: outputs/reports/<case-tag>/test_extremes/N0050_N0200/
 
+# 8. OPTIONAL reference-flux scaling study at N=200 per family.
+# Run this block from the same checkout after FE data and LR selection are ready.
+# Reuses study.json, the saved ID/OOD FE data and the selected activation, network
+# widths and LR. No generate or generate-ood step is needed for this case.
+# Five GPU tasks, one per seed. Complete the corresponding original N=200 runs
+# from step 5 before requesting the paired comparison.
+# Use REF_N=800 to run the same comparison at N=800 per family.
+# REF_N=200
+# REF_SEEDS=321,777,2026,31415,27182
+# REF_SCALE=$(sbatch --parsable --account="$STUDY_ACCOUNT" --array=0-4 --output=outputs/slurm/reference_flux_%A_%a.out jobs/sunbird/gpu.sh train-scaling --config study.json --reference-flux --train-size "$REF_N" --seeds "$REF_SEEDS")
+# sacct -X -j "$REF_SCALE" --format=JobID,State,ExitCode,Elapsed
+
+# Compare paired ID/OOD Cartesian errors by seed and geometry family (CPU).
+# sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$REF_SCALE" jobs/sunbird/cpu.sh compare-reference-flux --config study.json --train-size "$REF_N" --seeds "$REF_SEEDS"
+# Results: outputs/reports/<case-tag>/reference_flux/comparison/N0200/
+# Open summary.csv for seed means and paired_seeds.csv for individual runs.
+# Change = reference-flux error minus original error. A negative value is better.
+
+# Optional contours for the validation-selected reference-flux model at N=200.
+# REF_EVAL=$(sbatch --parsable --account="$STUDY_ACCOUNT" --dependency="afterok:$REF_SCALE" jobs/sunbird/gpu.sh report-test-extremes --config study.json --reference-flux --report-sizes "$REF_N" --seeds "$REF_SEEDS" --report-phase evaluate)
+# sbatch --account="$STUDY_ACCOUNT" --dependency="afterok:$REF_EVAL" jobs/sunbird/cpu.sh report-test-extremes --config study.json --reference-flux --report-sizes "$REF_N" --seeds "$REF_SEEDS" --report-phase figures
+# Results: outputs/reports/<case-tag>/reference_flux/test_extremes/N0200/
+
 # Monitoring (variables persist only in this shell; record printed job IDs).
 squeue -u "$USER"
 sacct -j "$SCALE" --format=JobID,JobName,State,ExitCode,Elapsed

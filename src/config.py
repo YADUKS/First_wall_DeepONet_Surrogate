@@ -71,6 +71,7 @@ class Settings:
     deeponet_activation: str = 'tanh'
     operator: str = 'deeponet'
     variant: str = 'custom'
+    reference_flux: bool = False
     precision: str = 'fp32'
     point_chunk: int = 2048
     grad_clip: float = 1.0
@@ -85,6 +86,8 @@ class Settings:
 
     def __post_init__(self):
         from src.activation_spec import ACTIVATIONS
+        if not isinstance(self.reference_flux, bool):
+            raise ValueError('reference_flux must be a boolean.')
         for name in ('Lx', 'Ly', 'maxh', 'kappa', 'T_inf', 'helium_rho', 'helium_mu',
                      'helium_cp', 'helium_k', 'lr', 'corner_radius', 'minimum_clearance'):
             if not math.isfinite(getattr(self, name)) or getattr(self, name) <= 0:

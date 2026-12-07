@@ -40,6 +40,7 @@ import torch
 from ..data.protocol import sha256_file
 from ..data.dataset import load_bundle, make_loaders
 from ..models.build import apply_variant, build_model, parameter_count
+from ..models.reference_flux import REFERENCE_HEAT_FLUX_W_M2, normalized_reference_rise
 from ..analysis.metrics import evaluate
 from .runtime import (configure_device, seed_everything, normalize_trunk_coordinates,
                       train_epoch, validate, atomic_torch_save)
@@ -53,7 +54,7 @@ RESUME_SETTINGS = ("lr", "batch_size", "precision", "training_seed", "point_chun
 # =============================================================================
 # INPUT SCALING FROM THE TRAINING CASES ONLY
 # =============================================================================
-def training_normalization(data):
+def training_normalization(data, cfg):
     training_sdf = data["sdf"][data["train_idx"]]
     normalization = {
         "T_min": float(data["T_min"][0]),
@@ -63,15 +64,22 @@ def training_normalization(data):
         "operating_mean": data["operating_mean"].tolist(),
         "operating_std": data["operating_std"].tolist(),
     }
+    if cfg.reference_flux:
+        t_min, t_max = normalization['T_min'], normalization['T_max']
+        normalization['reference_heat_flux_W_m2'] = REFERENCE_HEAT_FLUX_W_M2
+        normalization['ambient_scaled'] = (cfg.T_inf - t_min) / (t_max - t_min)
     return normalization
 
 
 # =============================================================================
 # DEEPONET OUTPUT BIAS STARTS AT THE MEAN TRAINING TEMPERATURE (solid points)
 # =============================================================================
-def initialise_deeponet_bias(model, data):
-    temperature = data["temp"][data["train_idx"]]
-    mask = data["mask"][data["train_idx"]]
+def initialise_deeponet_bias(model, data, normalization):
+    ids = data['train_idx']
+    temperature = data['temp'][ids]
+    mask = data['mask'][ids]
+    if 'reference_heat_flux_W_m2' in normalization:
+        temperature = normalized_reference_rise(temperature, data['operating'][ids, 1, None], normalization)
     mean_temperature = (temperature * mask).sum() / mask.sum()
     with torch.no_grad():
         model.bias.fill_(float(mean_temperature))
@@ -132,6 +140,8 @@ def resume_state(cfg, state, model, optimizer, scheduler, train_loader, device):
         raise ValueError("Old-package checkpoints cannot resume this study")
     if saved["dataset_sha256"] != state["dataset_hash"] or saved["architecture"] != model.architecture:
         raise ValueError("Resume dataset or architecture mismatch")
+    if saved['settings'].get('reference_flux', False) != cfg.reference_flux:
+        raise ValueError('Resume setting mismatch: reference_flux')
     for setting in RESUME_SETTINGS:
         if saved["settings"][setting] != getattr(cfg, setting):
             raise ValueError("Resume setting mismatch: " + setting)
@@ -224,7 +234,7 @@ def train_model(cfg, score_validation=True):
 
     state = {
         "data": data,
-        "normalization": training_normalization(data),
+        "normalization": training_normalization(data, cfg),
         "dataset_hash": sha256_file(cfg.dataset_path),
         "settings": asdict(cfg),
         "start_epoch": 1,
@@ -237,7 +247,7 @@ def train_model(cfg, score_validation=True):
     # STEP 2: MODEL
     model = build_model(cfg, cfg.Ny, cfg.Nx)
     if cfg.operator == "deeponet":
-        initialise_deeponet_bias(model, data)
+        initialise_deeponet_bias(model, data, state['normalization'])
     model = model.to(device)
 
     # STEP 3: OPTIMISER AND SCHEDULER

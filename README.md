@@ -128,6 +128,26 @@ test points and highlighted cases. See the Sunbird command guide for the
 GPU evaluate and CPU figures steps. Output is under
 `outputs/reports/<case-tag>/test_extremes/N0050_N0200/`.
 
+## Reference-flux scaling study
+
+Use `--reference-flux` for a separate scaling run on the existing FE data. The
+branch receives the SDF and mass flow. The network predicts the temperature rise
+at a reference flux of 350,000 W/m². At each query point the model scales that
+rise by the actual-to-reference flux ratio and adds the coolant temperature.
+The fixed conductivity, per-case convection coefficients and prescribed bulk coolant
+temperature make this scaling exact for the FE model at fixed geometry and flow.
+
+Both models train and select checkpoints using the same masked error on the
+reconstructed case temperatures. The reference-flux runs use the original
+validation-selected hyperparameters and training prefixes. Their names start
+with `scale_deeponet_ref_flux_`.
+
+Step 8 in the Sunbird guide runs the five matched seeds at **N=200 per family**,
+compares RMSE, peak-temperature error and relative L2 on the same ID and OOD
+cases, and optionally produces Cartesian and direct FE contours. Find paired
+comparison tables under `outputs/reports/<case-tag>/reference_flux/comparison/N0200/`.
+[Sunbird command guide](docs/manual/commands_sunbird.txt)
+
 ## Verification and GitHub
 
 ```bash

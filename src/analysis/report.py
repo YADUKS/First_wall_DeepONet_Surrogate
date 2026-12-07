@@ -9,7 +9,8 @@ from .metrics import write_rows, save_figure
 
 
 def report_dir(cfg):
-    return cfg.output_root/'reports'/cfg.case_tag
+    root = cfg.output_root/'reports'/cfg.case_tag
+    return root/'reference_flux' if cfg.reference_flux else root
 
 
 def read_rows(path):
@@ -37,16 +38,19 @@ def plot_tuning(cfg, stage, result):
 
 
 def collect_runs(cfg, size, seeds, split='test'):
-    from src.training.tuning import final_settings, check_existing
+    from src.training.tuning import final_settings, check_existing, selection
+    selected = selection(cfg, 'lr')
+    training_hash = selected['dataset_sha256']
+    evaluation_hash = file_digest(cfg.ood_dataset_path) if split == 'ood' else training_hash
     records, signature = [], None
     for seed in seeds:
-        run = final_settings(cfg, seed, size, scaling=True)
-        check_existing(run)
+        run = final_settings(cfg, seed, size, scaling=True, selected=selected)
+        if not check_existing(run, dataset_sha256=training_hash):
+            raise FileNotFoundError(f'Complete training and evaluation for {run.run_name} first.')
         summary = json.loads((Path(run.outdir)/f'all_{split}_cases_grid_summary.json').read_text())
-        data_path = cfg.ood_dataset_path if split == 'ood' else cfg.dataset_path
         if (summary['checkpoint_sha256'] != file_digest(run.model_path)
-                or summary['dataset_sha256'] != file_digest(cfg.dataset_path)
-                or summary['evaluation_dataset_sha256'] != file_digest(data_path)):
+                or summary['dataset_sha256'] != training_hash
+                or summary['evaluation_dataset_sha256'] != evaluation_hash):
             raise ValueError('Stale evaluation metrics; evaluate the completed model again.')
         current = (summary['architecture'], summary['case_ids'], summary['evaluation_dataset_sha256'])
         if signature is not None and current != signature:

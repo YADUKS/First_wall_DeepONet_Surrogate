@@ -196,8 +196,8 @@ def evaluate_extremes(cfg, root, sizes, seeds, dataset_hashes):
 
 def report_test_extremes(cfg, sizes=(50, 200), seeds=None, phase='all'):
     sizes = tuple(sorted(sizes))
-    if len(sizes) != 2 or sizes[0] == sizes[1] or any(size not in cfg.scaling_sizes for size in sizes):
-        raise ValueError('Choose two distinct --report-sizes from scaling_sizes.')
+    if not 1 <= len(sizes) <= 2 or len(set(sizes)) != len(sizes) or any(size not in cfg.scaling_sizes for size in sizes):
+        raise ValueError('Choose one or two distinct --report-sizes from scaling_sizes.')
     seeds = tuple(sorted(cfg.study_seeds if seeds is None else seeds))
     root = report_dir(cfg)/'test_extremes'/('_'.join(f'N{size:04d}' for size in sizes))
     if phase in ('all', 'evaluate'):

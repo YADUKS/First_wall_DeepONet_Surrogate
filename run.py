@@ -12,7 +12,8 @@ from src.activation_spec import ACTIVATIONS, GRID_ACTIVATIONS
 STAGES = ('config', 'generate', 'generate-ood', 'preview', 'mesh-check', 'smoke', 'gpu-info',
           'train', 'tune', 'tune-select', 'report-tuning', 'report-activations', 'train-final',
           'train-scaling', 'evaluate', 'evaluate-ood', 'plot', 'benchmark', 'scaling-report',
-          'summarize', 'report-data-predictions', 'report-test-extremes', 'operating-report')
+          'summarize', 'report-data-predictions', 'report-test-extremes', 'operating-report',
+          'compare-reference-flux')
 
 
 def arguments():
@@ -33,6 +34,8 @@ def arguments():
     parser.add_argument('--latent-dim', type=int)
     parser.add_argument('--batch-size', type=int)
     parser.add_argument('--point-chunk', type=int)
+    parser.add_argument('--reference-flux', action='store_true',
+                        help='Use the separate reference-flux model and its reports')
     parser.add_argument('--resume', action='store_true')
     parser.add_argument('--force', action='store_true', help='Regenerate this configuration and its FE caches')
     parser.add_argument('--stage-name', choices=(*GRID_ACTIVATIONS, 'lr'), default='grid')
@@ -42,7 +45,7 @@ def arguments():
     parser.add_argument('--report-phase', choices=('all', 'evaluate', 'figures'), default='all')
     parser.add_argument('--report-seed', type=int, default=123)
     parser.add_argument('--report-sizes', default='50,200',
-                        help='Two per-family training sizes for report-test-extremes (default: 50,200)')
+                        help='One or two per-family sizes for report-test-extremes (default: 50,200)')
     parser.add_argument('--baseline-seed', type=int)
     parser.add_argument('--benchmark-repeats', type=int, default=30)
     parser.add_argument('--benchmark-epochs', type=int, default=3)
@@ -73,6 +76,8 @@ def settings_from_arguments(args):
             values[arg] = tuple(int(v) for v in getattr(args, arg).split(','))
     if args.resume:
         values['resume'] = True
+    if args.reference_flux:
+        values['reference_flux'] = True
     return Settings(**values)
 
 
@@ -80,12 +85,13 @@ def smoke(cfg):
     """Separate FE and Torch processes avoid competing native runtimes on Windows."""
     root = Path('verification')/'smoke'
     root.mkdir(parents=True, exist_ok=True)
+    name = 'smoke_ref_flux' if cfg.reference_flux else 'smoke'
     small = replace(cfg, data_root=str(root/'data'), results_root=str(root/'outputs'),
                     Nx=24, Ny=16, curved_boundary_segments=32, training_cases_per_family=3,
                     validation_cases_per_family=1, test_cases_per_family=1, ood_cases_per_family=1,
                     train_size=2, tuning_size=1, scaling_sizes=(1, 2), branch_hidden=(8,),
-                    trunk_hidden=(8,), latent_dim=4, epochs=2, checkpoint_every=1, run_name='smoke')
-    path = root/'study.json'
+                    trunk_hidden=(8,), latent_dim=4, epochs=2, checkpoint_every=1, run_name=name)
+    path = root/('study_ref_flux.json' if cfg.reference_flux else 'study.json')
     small.save(path)
     training = ['train', '--resume'] if Path(small.model_path).exists() else ['train']
     for command in (['generate'], ['generate-ood'], training, ['evaluate'], ['evaluate-ood'], ['plot']):
@@ -163,6 +169,8 @@ def main():
         print(json.dumps(hardware_report(), indent=2))
         return
     if args.stage in ('tune', 'tune-select', 'report-tuning'):
+        if cfg.reference_flux:
+            raise ValueError('Run tuning without --reference-flux. The reference-flux case reuses the selected model settings.')
         from src.training.tuning import run_stage, select_stage, selection
         seeds = number_list(args.seeds) if args.seeds else cfg.tuning_seeds
         if args.stage == 'tune':
@@ -173,6 +181,8 @@ def main():
         from src.analysis.report import plot_tuning
         return plot_tuning(cfg, args.stage_name, selection(cfg, args.stage_name))
     if args.stage == 'report-activations':
+        if cfg.reference_flux:
+            raise ValueError('The activation report uses the original tuning runs. Remove --reference-flux.')
         from src.analysis.report import activation_report
         return activation_report(cfg, args.report_phase, args.report_seed)
     if args.stage == 'train':
@@ -190,7 +200,10 @@ def main():
     if args.stage == 'train-scaling':
         from src.training.scaling_runs import train_scaling_run
         seeds = number_list(args.seeds) if args.seeds else cfg.study_seeds
-        runs = [(cfg.train_size, cfg.training_seed)] if cfg.train_size else [(size, seed) for size in cfg.scaling_sizes for seed in seeds]
+        sizes = (cfg.train_size,) if cfg.train_size else cfg.scaling_sizes
+        if cfg.train_size and not args.seeds:
+            seeds = (cfg.training_seed,)
+        runs = [(size, seed) for size in sizes for seed in seeds]
         if 'SLURM_ARRAY_TASK_ID' in os.environ:
             index = int(os.environ['SLURM_ARRAY_TASK_ID'])
             if not 0 <= index < len(runs):
@@ -213,6 +226,10 @@ def main():
         if args.stage == 'summarize':
             return summarize(cfg, cfg.train_size or max(cfg.scaling_sizes), seeds, args.baseline_seed)
         return scaling_report(cfg, cfg.scaling_sizes, seeds, args.baseline_seed)
+    if args.stage == 'compare-reference-flux':
+        from src.analysis.reference_flux import compare_reference_flux
+        seeds = number_list(args.seeds) if args.seeds else cfg.study_seeds
+        return compare_reference_flux(cfg, cfg.train_size or cfg.tuning_size, seeds)
     if args.stage == 'report-data-predictions':
         from src.analysis.data_predictions import data_prediction_report
         return data_prediction_report(cfg, args.report_seed, args.report_phase)
